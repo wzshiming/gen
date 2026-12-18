@@ -748,6 +748,19 @@ func (g *Parser) addType(src string, t gotype.Type) (sch *spec.Type, err error) 
 		return sch, nil
 	}
 
+	// Register named types before resolving their elements, so that a
+	// recursive type (e.g. `type Node struct { Children []*Node }`) refers
+	// back to itself by Ref instead of being expanded endlessly.
+	isNamed := name != "" && !isBuiltin
+	if isNamed {
+		g.api.Types[key] = sch
+		defer func() {
+			if err != nil {
+				delete(g.api.Types, key)
+			}
+		}()
+	}
+
 	switch kind {
 	case gotype.Struct:
 		// Field
@@ -870,8 +883,7 @@ func (g *Parser) addType(src string, t gotype.Type) (sch *spec.Type, err error) 
 		sch.Attr.Add(spec.AttrImage)
 	}
 
-	if name != "" && !isBuiltin {
-		g.api.Types[key] = sch
+	if isNamed {
 		return &spec.Type{
 			Ref: key,
 		}, nil
