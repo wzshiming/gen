@@ -491,11 +491,18 @@ func (g *GenOpenAPI) generateContents(name string, content string, sch *oaspec.S
 func (g *GenOpenAPI) generateSchemas(typ *spec.Type) (sch *oaspec.Schema, err error) {
 	if typ.Ref != "" {
 		if g.openapi.Components.Schemas[typ.Ref] == nil {
-			typ0, err := g.generateSchemas(g.api.Types[typ.Ref])
+			// Register a placeholder before generating the schema, so that a
+			// recursive type refers back to it instead of being generated endlessly.
+			ref := g.api.Types[typ.Ref]
+			placeholder := &oaspec.Schema{}
+			placeholder.Description = g.generateDescription(ref)
+			g.openapi.Components.Schemas[typ.Ref] = placeholder
+			typ0, err := g.generateSchemas(ref)
 			if err != nil {
+				delete(g.openapi.Components.Schemas, typ.Ref)
 				return nil, err
 			}
-			g.openapi.Components.Schemas[typ.Ref] = typ0
+			*placeholder = *typ0
 		}
 		return oaspec.RefSchemas(typ.Ref), nil
 	}
@@ -650,15 +657,22 @@ func (g *GenOpenAPI) generateSchemas(typ *spec.Type) (sch *oaspec.Schema, err er
 		}
 	}
 
-	sch.Description = typ.Description
+	sch.Description = g.generateDescription(typ)
 	for _, v := range typ.Enum {
 		sch.Enum = append(sch.Enum, oaspec.Any(v.Value))
+	}
+	return sch, nil
+}
+
+func (g *GenOpenAPI) generateDescription(typ *spec.Type) string {
+	description := typ.Description
+	for _, v := range typ.Enum {
 		if v.Description != "" {
-			sch.Description += "\n - " + v.Value + ": " + v.Description
+			description += "\n - " + v.Value + ": " + v.Description
 		}
 	}
-	sch.Description, _ = utils.GetTag(sch.Description)
-	return sch, nil
+	description, _ = utils.GetTag(description)
+	return description
 }
 
 func (g *GenOpenAPI) generateSecurityScheme(sec *spec.Security) (err error) {
